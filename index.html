@@ -923,6 +923,18 @@ select.field-sm option{background:#111827;color:var(--text)}
 .cal-img-wrap.show{display:block}
 .cal-img-wrap img{width:100%;display:block;max-height:280px;object-fit:contain;background:#060810;cursor:zoom-in}
 
+.chart-nav-area{position:relative;--nav-op:.38}
+.day-nav{position:absolute;top:46%;transform:translateY(-50%);z-index:4;width:42px;height:42px;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:rgba(15,22,41,.72);backdrop-filter:blur(3px);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:var(--nav-op);transition:opacity .15s,background .15s,transform .15s}
+.day-nav.prev{left:12px}.day-nav.next{right:12px}
+.chart-nav-area:hover .day-nav{opacity:calc(var(--nav-op) + .17)}
+.day-nav:hover{opacity:1 !important;background:rgba(79,124,255,.88)}
+.day-nav:active{transform:translateY(-50%) scale(.94)}
+.day-nav svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.day-nav .tip{position:absolute;top:50%;transform:translateY(-50%);white-space:nowrap;background:rgba(10,15,29,.92);border:1px solid rgba(255,255,255,.14);border-radius:7px;padding:3px 9px;font:700 11px var(--font-mono);letter-spacing:.04em;opacity:0;pointer-events:none;transition:opacity .15s}
+.day-nav.prev .tip{left:50px}.day-nav.next .tip{right:50px}
+.day-nav:hover .tip{opacity:1}
+.day-nav.has .tip::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;margin-left:6px;vertical-align:middle}
+@media (hover:none){.day-nav{opacity:.5;width:36px;height:36px}}
 .chart-img-wrap{display:none;position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--border);margin-top:0}
 .chart-img-wrap.show{display:block}
 .chart-img-wrap img{width:100%;display:block;max-height:420px;object-fit:contain;background:#060810;cursor:zoom-in}
@@ -2111,8 +2123,8 @@ ${daysText}
 // ANALYTICS
 // ============================================
 // เวอร์ชันไฟล์ปัจจุบัน — อัปเดตทุกครั้งที่ส่งไฟล์ใหม่ให้ Mark กันสับสนว่า deploy ตัวล่าสุดจริงมั้ย
-const APP_BUILD = '2.69';
-const APP_BUILD_DATE = '2026-11-23';
+const APP_BUILD = '2.70';
+const APP_BUILD_DATE = '2026-12-26';
 
 // ปีเริ่มต้น (2026) hardcode ไว้เป็น fallback ครั้งแรกเท่านั้น — ปีใหม่ๆ หลังจากนี้เพิ่มได้จากปุ่ม
 // "➕ Import ปีใหม่" ในหน้า Journal โดยตรง ไม่ต้องแก้โค้ดตรงนี้อีก (ดู jnLoadYearSources/jnSaveYearSources
@@ -6094,6 +6106,9 @@ function renderSymbols() {
                   </div>
                   <span id="updatedtext_${sym.id}_${d}" style="font-size:11px;color:#cbd5e1;font-family:var(--font-mono);white-space:nowrap;margin-left:auto"></span>
                 </div>
+                <div class="chart-nav-area" id="chartnav_${sym.id}_${d}">
+                ${i>0?`<button type="button" class="day-nav prev" aria-label="วันก่อนหน้า" onclick="stepDay('${sym.id}',-1)"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span class="tip">${['PLAN','MON','TUE','WED','THU','FRI'][i-1]}</span></button>`:''}
+                ${i<5?`<button type="button" class="day-nav next" aria-label="วันถัดไป" onclick="stepDay('${sym.id}',1)"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><span class="tip">${['PLAN','MON','TUE','WED','THU','FRI'][i+1]}</span></button>`:''}
                 <div class="chart-dropzone" id="dropzone_${sym.id}_${d}"
                   ondragover="onDragOver(event,'${sym.id}','${d}')"
                   ondragleave="onDragLeave(event,'${sym.id}','${d}')"
@@ -6110,6 +6125,7 @@ function renderSymbols() {
                     <button class="chart-img-btn danger" onclick="removeChartImage('${sym.id}','${d}')">🗑 ลบ</button>
                     <span class="chart-paste-hint">Ctrl+V แปะใหม่</span>
                   </div>
+                </div>
                 </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:6px;height:100%">
@@ -6196,6 +6212,7 @@ const DAYS = ['PLAN','MON','TUE','WED','THU','FRI'];
 
 function switchDay(symId, day, btn) {
   activeDayState[symId] = day;
+  if (typeof focusedSymId !== 'undefined' && focusedSymId === symId) focusedDay = day; // keep Ctrl+V paste target in sync
   // save to localStorage
   const tabState = JSON.parse(localStorage.getItem('forex_active_tabs') || '{}');
   tabState[symId] = day;
@@ -6209,6 +6226,58 @@ function switchDay(symId, day, btn) {
     el.style.display = (d === day) ? 'flex' : 'none';
   });
 }
+
+// ---- step to previous / next day (arrow buttons beside the chart, ← → keys, swipe) ----
+function stepDay(symId, dir) {
+  const cur = activeDayState[symId] || 'PLAN';
+  const ni = DAYS.indexOf(cur) + dir;
+  if (ni < 0 || ni >= DAYS.length) return; // stop at PLAN / FRI, no wrap-around
+  const day = DAYS[ni];
+  const btn = document.getElementById(`daytab_${symId}_${day}`);
+  if (!btn) return;
+  switchDay(symId, day, btn);
+  const el = document.getElementById(`daycontent_${symId}_${day}`);
+  if (el && el.animate) el.animate([{ opacity: 0, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+}
+// green dot on the hover label when the target day already has a chart image
+document.addEventListener('mouseover', e => {
+  const b = e.target.closest && e.target.closest('.day-nav');
+  if (!b) return;
+  const m = (b.getAttribute('onclick') || '').match(/stepDay\('([^']+)',(-?1)\)/);
+  if (!m) return;
+  const cur = activeDayState[m[1]] || 'PLAN';
+  const tgt = DAYS[DAYS.indexOf(cur) + parseInt(m[2], 10)];
+  const tab = tgt && document.getElementById(`daytab_${m[1]}_${tgt}`);
+  b.classList.toggle('has', !!(tab && tab.classList.contains('has-img')));
+});
+// keyboard ← → : acts on the card you last clicked (same card Ctrl+V pastes into); never while typing
+document.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const t = e.target;
+  if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+  const page = document.getElementById('page-action-plan');
+  if (!page || !page.classList.contains('active')) return;
+  if (typeof focusedSymId === 'undefined' || !focusedSymId) return;
+  stepDay(focusedSymId, e.key === 'ArrowLeft' ? -1 : 1);
+});
+// swipe on the chart area (touch screens)
+(function () {
+  let sx = null, sy = null, area = null;
+  document.addEventListener('touchstart', e => {
+    area = e.target.closest && e.target.closest('.chart-nav-area');
+    if (!area || e.target.closest('button,input,textarea')) { area = null; return; }
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!area || sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    const m = area.id.match(/^chartnav_(.+)_(PLAN|MON|TUE|WED|THU|FRI)$/);
+    const a = area; area = null; sx = null;
+    if (!m || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    stepDay(m[1], dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 
 // ============================================
 // PER-DAY BIAS
